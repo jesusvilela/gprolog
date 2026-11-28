@@ -133,6 +133,19 @@ name match. Both decisions are now made once per signature. The GitHub
 runners' Gen17/Gen18 benchmark workflows remain the authoritative timing
 gate.
 
+**Correction after the first CI run.** On the first PR run, the Gen17→Gen18
+ELF64 gate rejected the candidate: `t1_r1` (one fact, one goal) was
+**−16.4%, 0/5 wins**, where the pre-change head had measured −1.4%.
+Deterministic callgrind instruction counts traced the cause. The built-in
+Prolog library was parsed on the first `solve()`, and its long-lived
+allocations made later `malloc`/`free` calls costlier, even for
+programs that never call a library predicate. A per-signature
+control-name comparison added a little more. The library is now loaded
+only when a call first falls through to it, and control detection
+dispatches on the first byte and arity. Per tiny solve, the instruction
+excess over the pre-change head fell from +512 to +172 (about +2.5%).
+A tight 200,000-solve wall-clock loop now measures 376 → 382 ns.
+
 ## Limitations (what is still missing)
 
 Bignums (integer overflow raises `evaluation_error(int_overflow)`),

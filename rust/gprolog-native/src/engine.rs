@@ -349,26 +349,39 @@ fn library() -> &'static Program {
         .expect("built-in Prolog library must parse"))
 }
 
-/// User clauses, then library clauses, then asserted clauses, addressed
-/// by one index space. Dynamic predicates keep an explicit clause order.
+/// User clauses, library clauses and asserted clauses, addressed by one
+/// index space: user clauses first, library clauses after them, asserted
+/// clauses from ASSERTED_BASE. Dynamic predicates keep an explicit order.
+/// The library is loaded only when a call first falls through to it, so
+/// programs that never use it neither parse it nor carry it on the heap.
 struct Database<'p> {
     program: &'p Program,
-    library: &'static Program,
+    library: Option<&'static Program>,
     asserted: Vec<Clause>,
     dynamic: HashMap<(String, usize), Vec<usize>>,
 }
 
+/// First index of asserted clauses. Program and library clauses stay far
+/// below it (sources are limited to MAX_SOURCE_BYTES), and indices remain
+/// representable as i64 marker arguments on both ABIs.
+const ASSERTED_BASE: usize = 1 << 30;
+
 impl Database<'_> {
     fn clause(&self, index: usize) -> &Clause {
         let user = self.program.clauses.len();
-        let library = self.library.clauses.len();
         if index < user {
             &self.program.clauses[index]
-        } else if index < user + library {
-            &self.library.clauses[index - user]
+        } else if index >= ASSERTED_BASE {
+            &self.asserted[index - ASSERTED_BASE]
         } else {
-            &self.asserted[index - user - library]
+            &self.library.expect("library indices exist only after loading").clauses[index - user]
         }
+    }
+    fn has_clause(&self, index: usize) -> bool {
+        let user = self.program.clauses.len();
+        if index < user { return true; }
+        if index >= ASSERTED_BASE { return index - ASSERTED_BASE < self.asserted.len(); }
+        self.library.is_some_and(|lib| index - user < lib.clauses.len())
     }
     fn user_indices(&self, name: &str, arity: usize) -> Vec<usize> {
         self.program.clauses.iter().enumerate()
@@ -376,9 +389,9 @@ impl Database<'_> {
                 (clause.head.functor() == Some((name, arity))).then_some(i))
             .collect()
     }
-    fn library_indices(&self, name: &str, arity: usize) -> Vec<usize> {
+    fn library_indices(&mut self, name: &str, arity: usize) -> Vec<usize> {
         let offset = self.program.clauses.len();
-        self.library.clauses.iter().enumerate()
+        self.library.get_or_insert_with(library).clauses.iter().enumerate()
             .filter_map(|(i, clause)|
                 (clause.head.functor() == Some((name, arity))).then_some(i + offset))
             .collect()
@@ -396,7 +409,7 @@ impl Database<'_> {
             let (n, a) = clause.head.functor().expect("checked callable head");
             (n.to_string(), a)
         };
-        let index = self.program.clauses.len() + self.library.clauses.len() + self.asserted.len();
+        let index = ASSERTED_BASE + self.asserted.len();
         self.asserted.push(clause);
         let list = self.dynamic_entry(&name, arity);
         if front { list.insert(0, index) } else { list.push(index) }
@@ -565,14 +578,30 @@ fn is_if_then(term: &Term, bindings: &BindingStore) -> bool {
 }
 
 /// Control constructs and database builtins that are never user-overridable.
+/// Dispatches on the first byte and arity so that ordinary predicate names
+/// are rejected without string comparisons.
 fn is_control(name: &str, arity: usize) -> bool {
-    matches!((name, arity),
-        ("->", 2) | ("*->", 2) | ("\\+", 1) | ("not", 1) | ("catch", 3) | ("throw", 1)
-        | ("findall", 3) | ("findall", 4) | ("assert", 1) | ("asserta", 1)
-        | ("assertz", 1) | ("retract", 1) | ("retractall", 1) | ("clause", 2)
-        | ("halt", 0) | ("halt", 1) | ("phrase", 2) | ("phrase", 3))
-        || (name == "call" && arity >= 1)
-        || name.starts_with('\u{1}')
+    let Some(&first) = name.as_bytes().first() else { return false };
+    match first {
+        b'-' => arity == 2 && name == "->",
+        b'*' => arity == 2 && name == "*->",
+        b'\\' => arity == 1 && name == "\\+",
+        b'n' => arity == 1 && name == "not",
+        b'c' => match arity {
+            0 => false,
+            2 => name == "call" || name == "clause",
+            3 => name == "call" || name == "catch",
+            _ => name == "call",
+        },
+        b't' => arity == 1 && name == "throw",
+        b'f' => (arity == 3 || arity == 4) && name == "findall",
+        b'a' => arity == 1 && matches!(name, "assert" | "asserta" | "assertz"),
+        b'r' => arity == 1 && matches!(name, "retract" | "retractall"),
+        b'h' => arity <= 1 && name == "halt",
+        b'p' => (arity == 2 || arity == 3) && name == "phrase",
+        1 => true,
+        _ => false,
+    }
 }
 
 pub fn solve(program: &Program, query: &Query, limits: Limits)
@@ -587,7 +616,7 @@ pub fn solve(program: &Program, query: &Query, limits: Limits)
     // Do not allocate entries for unrelated predicates or built-in-only runs.
     // The immutable Program is rescanned once per distinct requested signature.
     let mut predicate_cache: HashMap<(String, usize), Dispatch> = HashMap::new();
-    let mut db = Database { program, library: library(), asserted: Vec::new(),
+    let mut db = Database { program, library: None, asserted: Vec::new(),
         dynamic: HashMap::new() };
     for (name, arity) in &program.dynamic {
         db.dynamic_entry(name, *arity);
@@ -995,9 +1024,8 @@ pub fn solve(program: &Program, query: &Query, limits: Limits)
                             active = Some(Work::Resume(rest));
                         }
                         (marker, 3) if marker == MARK_RETRACT => {
-                            let total = program.clauses.len() + db.library.clauses.len()
-                                + db.asserted.len();
-                            let Some(index) = marker_index(&args[0], total) else {
+                            let Some(index) = marker_index(&args[0], usize::MAX)
+                                .filter(|&i| db.has_clause(i)) else {
                                 raise!(unknown_procedure(name, arity, &mut next_var));
                             };
                             let Some((key_name, key_arity)) = db.clause(index).head.functor()
