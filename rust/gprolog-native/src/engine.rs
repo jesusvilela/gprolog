@@ -252,6 +252,8 @@ fn occurs(variable: usize, term: &Term, bindings: &BindingStore, depth: usize) -
 }
 /// Explicit-stack occurs check for terms nested deeper than the recursive
 /// fast path (long lists are finite terms, not cycles).
+#[cold]
+#[inline(never)]
 fn occurs_iterative(variable: usize, term: &Term, bindings: &BindingStore) -> bool {
     let mut stack = vec![term.clone()];
     while let Some(next) = stack.pop() {
@@ -288,6 +290,8 @@ pub(crate) fn unify(a: &Term, b: &Term, bindings: &mut BindingStore, depth: usiz
         _ => false,
     }
 }
+#[cold]
+#[inline(never)]
 fn unify_iterative(a: &Term, b: &Term, bindings: &mut BindingStore) -> bool {
     let mut stack = vec![(a.clone(), b.clone())];
     while let Some((x, y)) = stack.pop() {
@@ -381,18 +385,21 @@ impl Database<'_> {
             &self.library.expect("library indices exist only after loading").clauses[index - user]
         }
     }
+    #[inline(never)]
     fn has_clause(&self, index: usize) -> bool {
         let user = self.program.clauses.len();
         if index < user { return true; }
         if index >= ASSERTED_BASE { return index - ASSERTED_BASE < self.asserted.len(); }
         self.library.is_some_and(|lib| index - user < lib.clauses.len())
     }
+    #[inline(never)]
     fn user_indices(&self, name: &str, arity: usize) -> Vec<usize> {
         self.program.clauses.iter().enumerate()
             .filter_map(|(i, clause)|
                 (clause.head.functor() == Some((name, arity))).then_some(i))
             .collect()
     }
+    #[inline(never)]
     fn library_indices(&mut self, name: &str, arity: usize) -> Vec<usize> {
         let offset = self.program.clauses.len();
         self.library.get_or_insert_with(library).clauses.iter().enumerate()
@@ -400,6 +407,7 @@ impl Database<'_> {
                 (clause.head.functor() == Some((name, arity))).then_some(i + offset))
             .collect()
     }
+    #[inline(never)]
     fn dynamic_entry(&mut self, name: &str, arity: usize) -> &mut Vec<usize> {
         let key = (name.to_string(), arity);
         if !self.dynamic.contains_key(&key) {
@@ -408,6 +416,7 @@ impl Database<'_> {
         }
         self.dynamic.get_mut(&key).expect("inserted above")
     }
+    #[inline(never)]
     fn add(&mut self, clause: Clause, front: bool) {
         let (name, arity) = {
             let (n, a) = clause.head.functor().expect("checked callable head");
@@ -429,21 +438,29 @@ fn clause_body_term(clause: &Clause) -> Term {
     }
 }
 
+#[cold]
+#[inline(never)]
 fn error_term(formal: Term, next_var: &mut usize) -> Term {
     let context = Term::Var(*next_var);
     *next_var += 1;
     Term::Struct("error".into(), vec![formal, context])
 }
 
+#[cold]
+#[inline(never)]
 fn type_error(kind: &str, culprit: Term, next_var: &mut usize) -> Term {
     error_term(Term::Struct("type_error".into(), vec![Term::atom(kind), culprit]), next_var)
 }
 
+#[cold]
+#[inline(never)]
 fn instantiation_error(next_var: &mut usize) -> Term {
     error_term(Term::atom("instantiation_error"), next_var)
 }
 
 /// assert/1 argument to a stored clause (a fresh, binding-free copy).
+#[cold]
+#[inline(never)]
 fn term_to_clause(term: &Term, bindings: &BindingStore, next_var: &mut usize)
     -> Result<Clause, Term>
 {
@@ -489,6 +506,8 @@ fn catch_markers(goals: &[PendingGoal], active: &mut HashSet<usize>) {
 
 /// Unwinds to the innermost active catch/3 whose catcher unifies with the
 /// ball; a catch is active while its exit marker is in the continuation.
+#[cold]
+#[inline(never)]
 fn throw_ball(
     ball: Term,
     rest: &[PendingGoal],
@@ -520,6 +539,8 @@ fn throw_ball(
     Err(uncaught(&ball, bindings, ops))
 }
 
+#[cold]
+#[inline(never)]
 fn uncaught(ball: &Term, bindings: &BindingStore, ops: &OpTable) -> SolveError {
     if let Term::Struct(name, args) = ball {
         if name == "error" && args.len() == 2 {
@@ -552,6 +573,62 @@ enum Dispatch {
     Control,
 }
 
+/// Completes findall/3,4 once its generator is exhausted: renames the
+/// collected copies apart and unifies the result list. Out of line (cold).
+#[cold]
+#[inline(never)]
+fn finish_findall(frame: FindallFrame, collectors: &mut [Vec<Term>],
+    bindings: &mut BindingStore, next_var: &mut usize) -> Option<Work>
+{
+    let FindallFrame { id, result, tail, continuation } = frame;
+    let found = std::mem::take(&mut collectors[id]);
+    let items: Vec<Term> = found.iter().map(|t|
+        builtins::rename(t, &mut HashMap::new(), next_var)).collect();
+    let list = make_list(items, tail);
+    let mark = bindings.mark();
+    if unify(&result, &list, bindings, 0) {
+        Some(Work::Resume(continuation))
+    } else {
+        bindings.undo_to(mark);
+        None
+    }
+}
+
+enum BuiltinStep {
+    /// The builtin ran: continue with this task, or backtrack on None.
+    Done(Option<Work>),
+    /// Not a Rust builtin; the continuation is handed back unchanged.
+    NotBuiltin(Vec<PendingGoal>),
+}
+
+/// Runs a Rust builtin out of line, keeping the dispatch loop compact.
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+fn run_builtin(
+    program: &Program,
+    bindings: &mut BindingStore,
+    next_var: &mut usize,
+    alternatives: &mut Vec<ChoicePoint>,
+    name: &str,
+    args: &[Term],
+    mut rest: Vec<PendingGoal>,
+    cut_barrier: usize,
+) -> Result<BuiltinStep, SolveError> {
+    let mut ctx = Ctx { bindings, next_var, ops: &program.ops };
+    let Some(result) = builtins::call_builtin(&mut ctx, name, args) else {
+        return Ok(BuiltinStep::NotBuiltin(rest));
+    };
+    Ok(BuiltinStep::Done(match result {
+        Ok(Outcome::True) => Some(Work::Resume(rest)),
+        Ok(Outcome::False) => None,
+        Ok(Outcome::Alternatives(goals)) => {
+            rest.push(PendingGoal { term: disjunction(goals), cut_barrier });
+            Some(Work::Resume(rest))
+        }
+        Err(ball) => Some(throw_ball(ball, &rest, alternatives, bindings, next_var, &program.ops)?),
+    }))
+}
+
 /// A marker's integer argument when it addresses an existing slot.
 fn marker_index(term: &Term, limit: usize) -> Option<usize> {
     match term {
@@ -560,6 +637,8 @@ fn marker_index(term: &Term, limit: usize) -> Option<usize> {
     }
 }
 
+#[cold]
+#[inline(never)]
 fn unknown_procedure(name: &str, arity: usize, next_var: &mut usize) -> Term {
     let indicator = Term::Struct("/".into(),
         vec![Term::atom(name), Term::Integer(arity as i64)]);
@@ -568,6 +647,8 @@ fn unknown_procedure(name: &str, arity: usize, next_var: &mut usize) -> Term {
 }
 
 /// Builds `G1 ; G2 ; ... ; Gn` (or `fail` for no alternatives).
+#[cold]
+#[inline(never)]
 fn disjunction(goals: Vec<Term>) -> Term {
     goals.into_iter().rev().reduce(|acc, g| Term::Struct(";".into(), vec![g, acc]))
         .unwrap_or_else(|| Term::atom("fail"))
@@ -944,17 +1025,7 @@ pub fn solve(program: &Program, query: &Query, limits: Limits)
                 if !soft_cut_taken[id] { active = Some(Work::Resume(goals)); }
             }
             Work::Findall(frame) => {
-                let FindallFrame { id, result, tail, continuation } = *frame;
-                let found = std::mem::take(&mut collectors[id]);
-                let items: Vec<Term> = found.iter().map(|t|
-                    builtins::rename(t, &mut HashMap::new(), &mut next_var)).collect();
-                let list = make_list(items, tail);
-                let mark = bindings.mark();
-                if unify(&result, &list, &mut bindings, 0) {
-                    active = Some(Work::Resume(continuation));
-                } else {
-                    bindings.undo_to(mark);
-                }
+                active = finish_findall(*frame, &mut collectors, &mut bindings, &mut next_var);
             }
             Work::Resume(mut goals) => {
                 #[cfg(feature = "choicepoint-profile")]
@@ -1104,23 +1175,18 @@ pub fn solve(program: &Program, query: &Query, limits: Limits)
                     None => {
                         let entry = cached.take().expect("non-dynamic signatures are cached");
                         if let Dispatch::Builtin = entry {
-                            let mut ctx = Ctx { bindings: &mut bindings, next_var: &mut next_var,
-                                ops: &program.ops };
-                            match builtins::call_builtin(&mut ctx, name, args) {
-                                Some(result) => {
-                                    match result {
-                                        Ok(Outcome::True) => active = Some(Work::Resume(rest)),
-                                        Ok(Outcome::False) => {}
-                                        Ok(Outcome::Alternatives(goals)) => {
-                                            rest.push(PendingGoal { term: disjunction(goals), cut_barrier });
-                                            active = Some(Work::Resume(rest));
-                                        }
-                                        Err(ball) => raise!(ball),
-                                    }
+                            match run_builtin(program, &mut bindings, &mut next_var,
+                                &mut alternatives, name, args, rest, cut_barrier)?
+                            {
+                                BuiltinStep::Done(next) => {
+                                    active = next;
                                     continue;
                                 }
                                 // Not a Rust builtin: Prolog library or unknown.
-                                None => *entry = Dispatch::Clauses(db.library_indices(name, arity)),
+                                BuiltinStep::NotBuiltin(unused) => {
+                                    rest = unused;
+                                    *entry = Dispatch::Clauses(db.library_indices(name, arity));
+                                }
                             }
                         }
                         match entry {
