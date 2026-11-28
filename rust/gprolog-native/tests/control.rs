@@ -91,9 +91,11 @@ fn no_variable_capture_after_cut_and_redo() {
 #[test]
 fn syntax_rejects_unsupported_control_and_unfinished_groups() {
     for text in ["p:- (true;).", "p:- (true,).", "p:- (true;false.",
-                 "p:- true -> fail.", "p:- true!fail."] {
+                 "p:- true!fail."] {
         assert!(parse_program(text).is_err(), "should reject {text}");
     }
+    // Generation 28: if-then is now part of the supported control syntax.
+    assert!(parse_program("p:- true -> fail.").is_ok());
 }
 
 #[test]

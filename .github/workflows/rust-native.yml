@@ -77,10 +77,11 @@ jobs:
           fi
           "$EXE" rust/gprolog-native/examples/ancestors.pl 'ancestor(ada,Who).'
           "$EXE" rust/gprolog-native/examples/lists.pl 'append([a,b],[c],Out).'
+          "$EXE" rust/gprolog-native/examples/language.pl 'demo.'
       - name: Test summary
         if: always()
         run: |
           echo '## Rust-native rewrite: honest scope' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Executable Horn-clause subset, not a full GNU Prolog replacement' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Executable core Prolog subset (Gen28), not a full GNU Prolog replacement' >> "$GITHUB_STEP_SUMMARY"
           echo '- No runtime FFI bridge, external Rust dependencies or GNU Prolog C execution' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Missing cut, FD constraints, WAM, ISO arithmetic and cyclic terms remain explicit gaps' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Bignums, streams, modules, FD constraints, WAM and cyclic terms remain explicit gaps' >> "$GITHUB_STEP_SUMMARY"

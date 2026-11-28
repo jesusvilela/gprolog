@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later OR GPL-2.0-or-later
-use gprolog_native::{parse_program, parse_query, solve, Limits};
+use gprolog_native::{parse_program, parse_query_with, solve, Limits, SolveError};
 use std::{env, fs, process};
 
-const USAGE: &str = "Usage: gprolog-rs <source.pl> '<query.>' [--max-steps N] [--max-solutions N]\nRust-native finite Horn subset: conjunction (,), disjunction (;), and invocation-scoped cut (!).\nUnsupported: if-then (->), arithmetic, rational trees, dynamic code, finite-domain constraints.";
+const USAGE: &str = "Usage: gprolog-rs <source.pl> '<query.>' [--max-steps N] [--max-solutions N]\nRust-native Prolog subset: operator-precedence syntax with op/3, DCG rules, cut,\nif-then-else (->, *->), negation (\\+), call/N, catch/throw, findall/bagof/setof,\nassert/retract, integer and float arithmetic, and list/atom builtins.\nUnsupported: bignums, strings, streams and modules (beyond single-file loading),\nrational trees, attributed variables, finite-domain constraints and the WAM.";
 
 fn execute() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -32,8 +32,17 @@ fn execute() -> Result<(), String> {
     let text = fs::read_to_string(&args[0])
         .map_err(|e| format!("cannot read {}: {e}", args[0]))?;
     let program = parse_program(&text).map_err(|e| e.to_string())?;
-    let query = parse_query(&args[1], program.next_var).map_err(|e| e.to_string())?;
-    let solutions = solve(&program, &query, limits).map_err(|e| e.to_string())?;
+    let query = parse_query_with(&args[1], program.next_var, &program.ops)
+        .map_err(|e| e.to_string())?;
+    let solutions = match solve(&program, &query, limits) {
+        Ok(solutions) => solutions,
+        Err(SolveError::Halt(code)) => {
+            use std::io::Write;
+            let _ = std::io::stdout().flush();
+            process::exit(code);
+        }
+        Err(error) => return Err(error.to_string()),
+    };
     if solutions.is_empty() {
         println!("false.");
     } else {
@@ -49,7 +58,19 @@ fn execute() -> Result<(), String> {
     Ok(())
 }
 fn main() {
-    if let Err(error) = execute() {
+    // Some term walks (copying, renaming, writing nested compounds) still
+    // recurse; a larger reserved stack makes overflow on deep terms unlikely.
+    // 256 MiB of address space is reserved, not committed, on both ABIs.
+    let worker = std::thread::Builder::new()
+        .stack_size(256 * 1024 * 1024)
+        .spawn(execute)
+        .expect("spawn interpreter thread");
+    let result = worker.join().unwrap_or_else(|_| Err("internal error".into()));
+    {
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+    }
+    if let Err(error) = result {
         eprintln!("{error}");
         process::exit(2);
     }

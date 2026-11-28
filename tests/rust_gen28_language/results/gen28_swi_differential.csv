@@ -1,0 +1,193 @@
+index,program,query,limit,match,expected_divergence,rust_answers,swi_answers
+0,empty,X = 1+2*3.,4,True,False,X = 1+2*3.,X = 1+2*3.
+1,empty,X = (1+2)*3.,4,True,False,X = (1+2)*3.,X = (1+2)*3.
+2,empty,"X = 1-2-3, Y = 1-(2-3).",4,True,False,"X = 1-2-3, Y = 1-(2-3).","X = 1-2-3, Y = 1-(2-3)."
+3,empty,"X = 2^3^4, Y = (2^3)^4.",4,True,False,"X = 2^3^4, Y = (2^3)^4.","X = 2^3^4, Y = (2^3)^4."
+4,empty,"X = - 1, Y = -1, Z = -(-(1)), W = 1 - -1.",4,True,False,"X = - 1, Y = -1, Z = - - 1, W = 1- -1.","X = - 1, Y = -1, Z = - - 1, W = 1- -1."
+5,empty,"X = -(a), Y = -(-(a)), Z = \+a.",4,True,False,SYNTAX,SYNTAX
+6,empty,"X = (a :- b, c ; d -> e).",4,True,False,"X = (a:-b,c;d->e).","X = (a:-b,c;d->e)."
+7,empty,"X = f((a,b)), Y = f((a:-b)), Z = [(a,b)].",4,True,False,"X = f((a,b)), Y = f((a:-b)), Z = [(a,b)].","X = f((a,b)), Y = f((a:-b)), Z = [(a,b)]."
+8,empty,"X = [a,b|c], Y = '[]', Z = [].",4,False,True,"X = [a,b|c], Y = [], Z = [].","X = [a,b|c], Y = '[]', Z = []."
+9,empty,"X = {a,b}, Y = '{}'(x).",4,True,False,"X = {a,b}, Y = {x}.","X = {a,b}, Y = {x}."
+10,empty,"X = 'hello world', Y = 'It''s', Z = abc_Def.",4,True,False,"X = 'hello world', Y = 'It\'s', Z = abc_Def.","X = 'hello world', Y = 'It\'s', Z = abc_Def."
+11,empty,"X = f(;, '|', !, ',').",4,True,False,"X = f(;,'|',!,',').","X = f(;,'|',!,',')."
+12,empty,"X = (a mod b), Y = (a is b), Z = - (1+2).",4,True,False,"X = a mod b, Y = (a is b), Z = - (1+2).","X = a mod b, Y = (a is b), Z = - (1+2)."
+13,empty,"X = ""abc"".",4,True,False,"X = [97,98,99].","X = [97,98,99]."
+14,empty,"X = 0'a, Y = 0' , Z = 0x1F, W = 0b101, V = 0o17.",4,True,False,"X = 97, Y = 32, Z = 31, W = 5, V = 15.","X = 97, Y = 32, Z = 31, W = 5, V = 15."
+15,empty,"X = 'a\nb', atom_length(X, L).",4,True,False,"X = 'a\nb', L = 3.","X = 'a\nb', L = 3."
+16,empty,"X = [1.0e10, 1.5e-7, 0.1, 1.0e15, -0.0].",4,True,False,"X = [10000000000.0,1.5e-7,0.1,1.0e+15,-0.0].","X = [10000000000.0,1.5e-7,0.1,1.0e+15,-0.0]."
+17,empty,"X = f(- 1), Y = f(-(1)), Z = 1 - (-(1)).",4,True,False,"X = f(- 1), Y = f(- 1), Z = 1- - 1.","X = f(- 1), Y = f(- 1), Z = 1- - 1."
+18,empty,"X = (a = \+ b), Y = (- (-)).",4,True,False,SYNTAX,SYNTAX
+19,ops,rule(X).,8,True,False,"X = (a===>b). | X = ((x,y)===>z).","X = (a===>b). | X = ((x,y)===>z)."
+20,ops,"fact(F), F = (A likes B).",4,True,False,"F = john likes mary likes wine, A = john, B = mary likes wine.","F = john likes mary likes wine, A = john, B = mary likes wine."
+21,ops,neg(N).,4,True,False,N = (not_ not_ p).,N = (not_ not_ p).
+22,ops,"X = (p ===> q), X =.. L.",4,True,False,"X = (p===>q), L = [===>,p,q].","X = (p===>q), L = [===>,p,q]."
+23,arith,"fact(20, F).",4,True,False,F = 2432902008176640000.,F = 2432902008176640000.
+24,arith,"fib(15, F).",4,True,False,F = 610.,F = 610.
+25,arith,"gcd(1071, 462, G).",4,True,False,G = 21.,G = 21.
+26,arith,"sign(-3, A), sign(0, B), sign(7, C).",4,True,False,"A = negative, B = zero, C = positive.","A = negative, B = zero, C = positive."
+27,arith,"sum_to(100, S).",4,True,False,S = 5050.,S = 5050.
+28,arith,"collatz(6, L).",4,True,False,"L = [6,3,10,5,16,8,4,2,1].","L = [6,3,10,5,16,8,4,2,1]."
+29,empty,"X is 7 / 2, Y is 8 / 2, Z is 7 // 2, W is -7 // 2.",4,True,False,"X = 3.5, Y = 4, Z = 3, W = -3.","X = 3.5, Y = 4, Z = 3, W = -3."
+30,empty,"X is -7 mod 3, Y is -7 rem 3, Z is 7 mod -3, W is -7 div 2.",4,True,False,"X = 2, Y = -1, Z = -2, W = -4.","X = 2, Y = -1, Z = -2, W = -4."
+31,empty,"X is 2 ** 10, Y is 2 ** -1, Z is 2.0 ** 3, W is 2 ^ 62.",4,True,False,"X = 1024, Y = 0.5, Z = 8.0, W = 4611686018427387904.","X = 1024, Y = 0.5, Z = 8.0, W = 4611686018427387904."
+32,empty,"X is max(3, 4.0), Y is min(3, 3.0), Z is abs(-5), W is sign(-2.5).",4,True,False,"X = 4.0, Y = 3.0, Z = 5, W = -1.0.","X = 4.0, Y = 3.0, Z = 5, W = -1.0."
+33,empty,"X is sqrt(16), Y is truncate(3.7), Z is round(-2.5), W is ceiling(2.1), V is floor(-2.1).",4,True,False,"X = 4.0, Y = 3, Z = -3, W = 3, V = -3.","X = 4.0, Y = 3, Z = -3, W = 3, V = -3."
+34,empty,"X is 5 /\ 3, Y is 5 \/ 3, Z is 5 xor 3, W is \ 5, V is 1 << 10, U is -16 >> 2.",4,True,False,"X = 1, Y = 7, Z = 6, W = -6, V = 1024, U = -4.","X = 1, Y = 7, Z = 6, W = -6, V = 1024, U = -4."
+35,empty,"X is float(7), Y is integer(2.5), Z is float_integer_part(3.7).",4,True,False,"X = 7.0, Y = 3, Z = 3.0.","X = 7.0, Y = 3, Z = 3.0."
+36,empty,X is cot(1.0).,4,True,False,EXCEPTION,EXCEPTION
+37,empty,"X is pi, Y is e.",4,True,False,"X = 3.141592653589793, Y = 2.718281828459045.","X = 3.141592653589793, Y = 2.718281828459045."
+38,empty,X is 9223372036854775807 + 0.,4,True,False,X = 9223372036854775807.,X = 9223372036854775807.
+39,empty,"1 =:= 1.0, 1 =\= 2, 1 < 2.0, 2 >= 2, 3 =< 3.0.",4,True,False,true.,true.
+40,empty,"catch(X is 1 / 0, error(E, _), true).",4,True,False,"X = _V1, E = evaluation_error(zero_divisor).","X = _V1, E = evaluation_error(zero_divisor)."
+41,empty,"catch(X is foo + 1, error(E, _), true).",4,True,False,"X = _V1, E = type_error(evaluable,foo/0).","X = _V1, E = type_error(evaluable,foo/0)."
+42,empty,"catch(X is Y + 1, error(E, _), true).",4,True,False,"X = _V1, Y = _V2, E = instantiation_error.","X = _V1, Y = _V2, E = instantiation_error."
+43,empty,"catch(X is 1.0 / 0, error(E, _), true).",4,True,False,"X = _V1, E = evaluation_error(zero_divisor).","X = _V1, E = evaluation_error(zero_divisor)."
+44,empty,"catch(X is 7 mod 0, error(E, _), true).",4,True,False,"X = _V1, E = evaluation_error(zero_divisor).","X = _V1, E = evaluation_error(zero_divisor)."
+45,empty,"catch(X is 2.5 mod 2, error(E, _), true).",4,True,False,"X = _V1, E = type_error(integer,2.5).","X = _V1, E = type_error(integer,2.5)."
+46,empty,"succ(X, 4), succ(3, Y), plus(2, Z, 5).",4,True,False,"X = 3, Y = 4, Z = 3.","X = 3, Y = 4, Z = 3."
+47,control,first_p(X).,8,True,False,X = 1.,X = 1.
+48,control,max_p(M).,8,True,False,M = 3.,M = 3.
+49,control,soft(X).,8,True,False,X = 1. | X = 2. | X = 3.,X = 1. | X = 2. | X = 3.
+50,control,soft_none(X).,8,True,False,X = none.,X = none.
+51,control,ite_cut(X).,8,True,False,X = 1.,X = 1.
+52,control,"not_member(z, [a,b]).",8,True,False,true.,true.
+53,control,"not_member(a, [a,b]).",8,True,False,false.,false.
+54,control,twice(p(X)).,8,True,False,X = 1. | X = 2. | X = 3.,X = 1. | X = 2. | X = 3.
+55,control,"apply_to(add(10), 5, R).",8,True,False,R = 15.,R = 15.
+56,control,"( p(X), X > 1 -> Y = big ; Y = small ).",8,True,False,"X = 2, Y = big.","X = 2, Y = big."
+57,control,( p(X) -> true ; X = none ).,8,True,False,X = 1.,X = 1.
+58,control,( fail -> X = a ; X = b ).,8,True,False,X = b.,X = b.
+59,control,"( p(X), q(Y) ; X = z, Y = z ).",16,True,False,"X = 1, Y = a. | X = 1, Y = b. | X = 2, Y = a. | X = 2, Y = b. | X = 3, Y = a. | X = 3, Y = b. | X = z, Y = z.","X = 1, Y = a. | X = 1, Y = b. | X = 2, Y = a. | X = 2, Y = b. | X = 3, Y = a. | X = 3, Y = b. | X = z, Y = z."
+60,control,"call((p(X), !)), q(Y).",16,True,False,"X = 1, Y = a. | X = 1, Y = b.","X = 1, Y = a. | X = 1, Y = b."
+61,control,"G = p(X), call(G).",8,True,False,"G = p(1), X = 1. | G = p(2), X = 2. | G = p(3), X = 3.","G = p(1), X = 1. | G = p(2), X = 2. | G = p(3), X = 3."
+62,control,\+ \+ X = 1.,8,True,False,X = _V1.,X = _V1.
+63,control,once(p(X)).,8,True,False,X = 1.,X = 1.
+64,control,"ignore(fail), ignore(p(X)).",8,True,False,X = 1.,X = 1.
+65,control,"forall(p(X), X > 0).",8,True,False,X = _V1.,X = _V1.
+66,control,"forall(p(X), X > 1).",8,True,False,false.,false.
+67,control,not(p(4)).,8,True,False,true.,true.
+68,control,"p(X), X \== 2.",8,True,False,X = 1. | X = 3.,X = 1. | X = 3.
+69,exceptions,"safe_div(1, 0, Z).",4,True,False,Z = caught(evaluation_error(zero_divisor)).,Z = caught(evaluation_error(zero_divisor)).
+70,exceptions,"safe_div(7, 2, Z).",4,True,False,Z = 3.5.,Z = 3.5.
+71,exceptions,"guarded(true, R).",4,True,False,R = ok.,R = ok.
+72,exceptions,"guarded(throw(my_ball), R).",4,True,False,R = thrown(my_ball).,R = thrown(my_ball).
+73,exceptions,"catch(deep(50), B, true).",4,True,False,B = bottom.,B = bottom.
+74,exceptions,cleanup(R).,4,True,False,R = handled_inner.,R = handled_inner.
+75,exceptions,"catch(choice_then_throw(X), found(Y), true).",4,True,False,"X = _V1, Y = 2.","X = _V1, Y = 2."
+76,exceptions,"catch(throw(f(X, Y)), f(1, Z), true).",4,True,False,"X = _V1, Y = _V2, Z = _V3.","X = _V1, Y = _V2, Z = _V3."
+77,exceptions,"catch(undefined_pred_xyz, error(existence_error(procedure, PI), _), true).",4,True,False,PI = undefined_pred_xyz/0.,PI = undefined_pred_xyz/0.
+78,exceptions,"catch(call(1), error(E, _), true).",4,True,False,"E = type_error(callable,1).","E = type_error(callable,1)."
+79,exceptions,"catch(call(_), error(E, _), true).",4,True,False,E = instantiation_error.,E = instantiation_error.
+80,exceptions,"catch(atom_length(X, L), error(E, _), true).",4,True,False,"X = _V1, L = _V2, E = instantiation_error.","X = _V1, L = _V2, E = instantiation_error."
+81,exceptions,"catch(atom_length(f(x), L), error(E, _), true).",4,False,True,"L = _V1, E = type_error(atomic,f(x)).","L = _V1, E = type_error(text,f(x))."
+82,exceptions,"catch(functor(T, foo, -1), error(E, _), true).",4,True,False,"T = _V1, E = domain_error(not_less_than_zero,-1).","T = _V1, E = domain_error(not_less_than_zero,-1)."
+83,exceptions,"X = 1, catch((X = 1, throw(t)), t, true).",4,True,False,X = 1.,X = 1.
+84,exceptions,"catch(throw(a), b, true).",4,True,False,EXCEPTION,EXCEPTION
+85,allsol,"findall(N-A, age(N, A), L).",4,True,False,"N = _V1, A = _V2, L = [peter-7,ann-11,pat-8,tom-5,mike-11].","N = _V1, A = _V2, L = [peter-7,ann-11,pat-8,tom-5,mike-11]."
+86,allsol,"findall(X, member(X, []), L).",4,True,False,"X = _V1, L = [].","X = _V1, L = []."
+87,allsol,"findall(X-Y, (member(X, [1,2]), member(Y, [a,b])), L).",4,True,False,"X = _V1, Y = _V2, L = [1-a,1-b,2-a,2-b].","X = _V1, Y = _V2, L = [1-a,1-b,2-a,2-b]."
+88,allsol,"findall(X, member(X, [a,b]), L, [z]).",4,True,False,"X = _V1, L = [a,b,z].","X = _V1, L = [a,b,z]."
+89,allsol,"bagof(N, age(N, 11), L).",4,True,False,"N = _V1, L = [ann,mike].","N = _V1, L = [ann,mike]."
+90,allsol,"bagof(N, age(N, 99), L).",4,True,False,false.,false.
+91,allsol,"bagof(N, age(N, A), L).",8,True,False,"N = _V1, A = 5, L = [tom]. | N = _V1, A = 7, L = [peter]. | N = _V1, A = 8, L = [pat]. | N = _V1, A = 11, L = [ann,mike].","N = _V1, A = 5, L = [tom]. | N = _V1, A = 7, L = [peter]. | N = _V1, A = 8, L = [pat]. | N = _V1, A = 11, L = [ann,mike]."
+92,allsol,"bagof(N, A^age(N, A), L).",8,True,False,"N = _V1, A = _V2, L = [peter,ann,pat,tom,mike].","N = _V1, A = _V2, L = [peter,ann,pat,tom,mike]."
+93,allsol,"setof(A-N, age(N, A), L).",8,True,False,"A = _V1, N = _V2, L = [5-tom,7-peter,8-pat,11-ann,11-mike].","A = _V1, N = _V2, L = [5-tom,7-peter,8-pat,11-ann,11-mike]."
+94,allsol,"setof(X, Y^likes(X, Y), L).",8,True,False,"X = _V1, Y = _V2, L = [john,mary,sue].","X = _V1, Y = _V2, L = [john,mary,sue]."
+95,allsol,"setof(X, likes(X, Y), L).",8,True,False,"X = _V1, Y = beer, L = [sue]. | X = _V1, Y = mary, L = [john]. | X = _V1, Y = wine, L = [john,mary].","X = _V1, Y = beer, L = [sue]. | X = _V1, Y = mary, L = [john]. | X = _V1, Y = wine, L = [john,mary]."
+96,allsol,"setof(C-Ns, setof(N, class(N, C), Ns), L).",8,True,False,"C = _V1, Ns = _V2, N = _V3, L = [child-[pat,peter,tom],preteen-[ann,mike]].","C = _V1, Ns = _V2, N = _V3, L = [child-[pat,peter,tom],preteen-[ann,mike]]."
+97,allsol,"aggregate_all(count, age(_, _), C).",4,True,False,C = 5.,C = 5.
+98,allsol,"aggregate_all(sum(A), age(_, A), S).",4,True,False,"A = _V1, S = 42.","A = _V1, S = 42."
+99,allsol,"aggregate_all(max(A), age(_, A), M).",4,True,False,"A = _V1, M = 11.","A = _V1, M = 11."
+100,allsol,"aggregate_all(bag(N), age(N, 11), B).",4,True,False,"N = _V1, B = [ann,mike].","N = _V1, B = [ann,mike]."
+101,allsol,"findall(X, (member(X, [3,1,2]), X > 1), L), msort(L, S).",4,True,False,"X = _V1, L = [3,2], S = [2,3].","X = _V1, L = [3,2], S = [2,3]."
+102,database,"bump, bump, counter(X).",4,True,False,X = 2.,X = 2.
+103,database,"bump(5), counter(X).",4,True,False,X = 5.,X = 5.
+104,database,"retract(item(b)), findall(X, item(X), L).",4,True,False,"X = _V1, L = [a,c].","X = _V1, L = [a,c]."
+105,database,retract(item(X)).,4,True,False,X = a. | X = b. | X = c.,X = a. | X = b. | X = c.
+106,database,"retractall(item(_)), findall(X, item(X), L).",4,True,False,"X = _V1, L = [].","X = _V1, L = []."
+107,database,"add_edges, findall(A-B, edge(A, B), L).",4,True,False,"A = _V1, B = _V2, L = [z-a,a-b,b-c].","A = _V1, B = _V2, L = [z-a,a-b,b-c]."
+108,database,"edge(X, Y).",4,True,False,false.,false.
+109,database,"assertz((sq(X, Y) :- Y is X * X)), sq(7, R).",4,True,False,"X = _V1, Y = _V2, R = 49.","X = _V1, Y = _V2, R = 49."
+110,database,"assertz(fresh(1)), asserta(fresh(0)), findall(X, fresh(X), L).",4,True,False,"X = _V1, L = [0,1].","X = _V1, L = [0,1]."
+111,database,"clause(bump, Body).",4,True,False,"Body = (retract(counter(_V1)),_V2 is _V1+1,assertz(counter(_V2))).","Body = (retract(counter(_V1)),_V2 is _V1+1,assertz(counter(_V2)))."
+112,database,"assertz(t(1)), assertz(t(2)), t(X), assertz(t(3)).",8,True,False,X = 1. | X = 2.,X = 1. | X = 2.
+113,database,"catch(assertz((foo :- 1)), error(E, _), true).",4,True,False,"E = type_error(callable,1).","E = type_error(callable,1)."
+114,dcg,"phrase(greeting, [hello, W]).",8,True,False,W = world. | W = prolog.,W = world. | W = prolog.
+115,dcg,"phrase(greeting, [hello, nobody]).",8,True,False,false.,false.
+116,dcg,"phrase(digits(Ds), ""123"", R).",8,True,False,"Ds = [49,50,51], R = []. | Ds = [49,50], R = [51]. | Ds = [49], R = [50,51].","Ds = [49,50,51], R = []. | Ds = [49,50], R = [51]. | Ds = [49], R = [50,51]."
+117,dcg,"phrase(expr(V), ""12+30-2"").",8,True,False,V = 40.,V = 40.
+118,dcg,"phrase(anbn, [a,a,b,b]).",8,True,False,true.,true.
+119,dcg,"phrase(anbn, [a,b,b]).",8,True,False,false.,false.
+120,dcg,"phrase(([a], [b]), L).",8,True,False,"L = [a,b].","L = [a,b]."
+121,empty,"functor(foo(a, b, c), N, A).",4,True,False,"N = foo, A = 3.","N = foo, A = 3."
+122,empty,"functor(T, point, 3).",4,True,False,"T = point(_V1,_V2,_V3).","T = point(_V1,_V2,_V3)."
+123,empty,"functor(T, abc, 0), functor(7, N, A).",4,True,False,"T = abc, N = 7, A = 0.","T = abc, N = 7, A = 0."
+124,empty,"arg(2, f(a, b, c), X).",4,True,False,X = b.,X = b.
+125,empty,"arg(N, f(a, b), X).",8,True,False,"N = 1, X = a. | N = 2, X = b.","N = 1, X = a. | N = 2, X = b."
+126,empty,"foo(a, b) =.. L, T =.. [bar, 1, 2], X =.. [atom].",4,True,False,"L = [foo,a,b], T = bar(1,2), X = atom.","L = [foo,a,b], T = bar(1,2), X = atom."
+127,empty,"copy_term(f(X, Y, X), C).",4,True,False,"X = _V1, Y = _V2, C = f(_V3,_V4,_V3).","X = _V1, Y = _V2, C = f(_V3,_V4,_V3)."
+128,empty,"term_variables(f(X, g(Y, X), _Z), Vs).",4,True,False,"X = _V1, Y = _V2, _Z = _V3, Vs = [_V1,_V2,_V3].","X = _V1, Y = _V2, _Z = _V3, Vs = [_V1,_V2,_V3]."
+129,empty,"X = f(A, B), A = 1, B = 2.",4,True,False,"X = f(1,2), A = 1, B = 2.","X = f(1,2), A = 1, B = 2."
+130,empty,"f(X, b) = f(a, Y).",4,True,False,"X = a, Y = b.","X = a, Y = b."
+131,empty,X = f(X).,4,False,True,false.,"X = @(_V1,[_V1=f(_V1)])."
+132,empty,"f(X, Y) == f(X, Y), f(X) \== f(Y).",4,True,False,"X = _V1, Y = _V2.","X = _V1, Y = _V2."
+133,empty,"compare(O1, 1, a), compare(O2, f(a), g), compare(O3, 1.0, 1), compare(O4, X, 1).",4,True,False,"O1 = <, O2 = >, O3 = <, O4 = <, X = _V1.","O1 = <, O2 = >, O3 = <, O4 = <, X = _V1."
+134,empty,"msort([b, 1, a, 2.0, f(x), ""s"", Z], L).",4,True,False,"Z = _V1, L = [_V1,1,2.0,a,b,f(x),[115]].","Z = _V1, L = [_V1,1,2.0,a,b,f(x),[115]]."
+135,empty,"sort([c, a, b, a], L), sort(0, @>=, [1, 3, 2, 3], D), sort(1, @<, [f(2, a), f(1, b), f(2, c)], K).",4,True,False,"L = [a,b,c], D = [3,3,2,1], K = [f(1,b),f(2,a)].","L = [a,b,c], D = [3,3,2,1], K = [f(1,b),f(2,a)]."
+136,empty,"keysort([b-1, a-2, b-0, a-1], L).",4,True,False,"L = [a-2,a-1,b-1,b-0].","L = [a-2,a-1,b-1,b-0]."
+137,empty,"f(A, B) =@= f(C, D), \+ f(A, A) =@= f(C, D).",4,True,False,"A = _V1, B = _V2, C = _V3, D = _V4.","A = _V1, B = _V2, C = _V3, D = _V4."
+138,empty,"atom(foo), \+ atom(1), number(1.5), integer(3), float(3.0), atomic(""""), compound(f(x)), callable(foo), is_list([a]), \+ is_list([a|_]), var(_), nonvar(a), ground(f(a)), \+ ground(f(_)).",4,True,False,true.,true.
+139,empty,"atom_codes(abc, C), atom_codes(A, [0'x, 0'y]).",4,True,False,"C = [97,98,99], A = xy.","C = [97,98,99], A = xy."
+140,empty,"atom_chars(abc, C), atom_chars(A, [x, y]).",4,True,False,"C = [a,b,c], A = xy.","C = [a,b,c], A = xy."
+141,empty,"char_code(C, 65), char_code(b, N).",4,True,False,"C = 'A', N = 98.","C = 'A', N = 98."
+142,empty,"atom_length(hello, N).",4,True,False,N = 5.,N = 5.
+143,empty,"atom_concat(abc, def, X).",4,True,False,X = abcdef.,X = abcdef.
+144,empty,"atom_concat(X, Y, abc).",8,True,False,"X = '', Y = abc. | X = a, Y = bc. | X = ab, Y = c. | X = abc, Y = ''.","X = '', Y = abc. | X = a, Y = bc. | X = ab, Y = c. | X = abc, Y = ''."
+145,empty,"sub_atom(hello, B, 2, A, ll).",8,True,False,"B = 2, A = 1.","B = 2, A = 1."
+146,empty,"sub_atom(abc, B, L, A, S).",16,True,False,"B = 0, L = 0, A = 3, S = ''. | B = 0, L = 1, A = 2, S = a. | B = 0, L = 2, A = 1, S = ab. | B = 0, L = 3, A = 0, S = abc. | B = 1, L = 0, A = 2, S = ''. | B = 1, L = 1, A = 1, S = b. | B = 1, L = 2, A = 0, S = bc. | B = 2, L = 0, A = 1, S = ''. | B = 2, L = 1, A = 0, S = c. | B = 3, L = 0, A = 0, S = ''.","B = 0, L = 0, A = 3, S = ''. | B = 0, L = 1, A = 2, S = a. | B = 0, L = 2, A = 1, S = ab. | B = 0, L = 3, A = 0, S = abc. | B = 1, L = 0, A = 2, S = ''. | B = 1, L = 1, A = 1, S = b. | B = 1, L = 2, A = 0, S = bc. | B = 2, L = 0, A = 1, S = ''. | B = 2, L = 1, A = 0, S = c. | B = 3, L = 0, A = 0, S = ''."
+147,empty,"number_codes(N, ""42""), number_codes(M, "" -3.5""), atom_number('17', K).",4,True,False,"N = 42, M = -3.5, K = 17.","N = 42, M = -3.5, K = 17."
+148,empty,"atom_number(foo, N).",4,True,False,false.,false.
+149,empty,"atomic_list_concat([a, b, 1, 2.5], X), atomic_list_concat([a, b], '-', Y), atomic_list_concat(P, ',', 'x,y,z').",4,True,False,"X = 'ab12.5', Y = 'a-b', P = [x,y,z].","X = 'ab12.5', Y = 'a-b', P = [x,y,z]."
+150,empty,"upcase_atom('Hello World', U), downcase_atom('ABC', D).",4,True,False,"U = 'HELLO WORLD', D = abc.","U = 'HELLO WORLD', D = abc."
+151,empty,"term_to_atom(f(X, 'A', [1]), A).",4,True,False,"X = _V1, A = 'f(_V1,\'A\',[1])'.","X = _V1, A = 'f(_V1,\'A\',[1])'."
+152,empty,"append(X, Y, [1, 2]).",8,True,False,"X = [], Y = [1,2]. | X = [1], Y = [2]. | X = [1,2], Y = [].","X = [], Y = [1,2]. | X = [1], Y = [2]. | X = [1,2], Y = []."
+153,empty,"append([[1], [2, 3], []], L).",4,True,False,"L = [1,2,3].","L = [1,2,3]."
+154,empty,"length(L, 2), length([a, b, c], N).",4,True,False,"L = [_V1,_V2], N = 3.","L = [_V1,_V2], N = 3."
+155,empty,"length(L, N).",3,True,False,"L = [], N = 0. | L = [_V1], N = 1. | L = [_V1,_V2], N = 2.","L = [], N = 0. | L = [_V1], N = 1. | L = [_V1,_V2], N = 2."
+156,empty,"reverse([1, 2, 3], R), last([1, 2, 3], La), nth0(1, [a, b, c], E0), nth1(1, [a, b, c], E1).",4,True,False,"R = [3,2,1], La = 3, E0 = b, E1 = a.","R = [3,2,1], La = 3, E0 = b, E1 = a."
+157,empty,"nth1(I, [a, b, c], E).",8,True,False,"I = 1, E = a. | I = 2, E = b. | I = 3, E = c.","I = 1, E = a. | I = 2, E = b. | I = 3, E = c."
+158,empty,"member(X, [a, b, c]), memberchk(b, [a, b, b]).",8,True,False,X = a. | X = b. | X = c.,X = a. | X = b. | X = c.
+159,empty,"select(b, [a, b, c], R), selectchk(a, [a, a], R2).",8,True,False,"R = [a,c], R2 = [a].","R = [a,c], R2 = [a]."
+160,empty,"select(X, [1, 2, 3], R).",8,True,False,"X = 1, R = [2,3]. | X = 2, R = [1,3]. | X = 3, R = [1,2].","X = 1, R = [2,3]. | X = 2, R = [1,3]. | X = 3, R = [1,2]."
+161,empty,"permutation([1, 2, 3], P).",8,True,False,"P = [1,2,3]. | P = [1,3,2]. | P = [2,1,3]. | P = [2,3,1]. | P = [3,1,2]. | P = [3,2,1].","P = [1,2,3]. | P = [1,3,2]. | P = [2,1,3]. | P = [2,3,1]. | P = [3,1,2]. | P = [3,2,1]."
+162,empty,"sum_list([1, 2, 3.5], S), max_list([3, 1, 4], Mx), min_list([3, 1, 4], Mn).",4,True,False,"S = 6.5, Mx = 4, Mn = 1.","S = 6.5, Mx = 4, Mn = 1."
+163,empty,"numlist(1, 5, L), between(1, 3, X).",8,True,False,"L = [1,2,3,4,5], X = 1. | L = [1,2,3,4,5], X = 2. | L = [1,2,3,4,5], X = 3.","L = [1,2,3,4,5], X = 1. | L = [1,2,3,4,5], X = 2. | L = [1,2,3,4,5], X = 3."
+164,empty,"between(3, 1, X).",4,True,False,false.,false.
+165,empty,"msort([c, a, b], S), list_to_set([a, b, a, c, b], T).",4,True,False,"S = [a,b,c], T = [a,b,c].","S = [a,b,c], T = [a,b,c]."
+166,empty,"delete([a, b, a, c], a, D), subtract([1, 2, 3, 4], [2, 4], S), intersection([1, 2, 3], [3, 1], I), union([1, 2], [2, 3], U).",4,True,False,"D = [b,c], S = [1,3], I = [1,3], U = [1,2,3].","D = [b,c], S = [1,3], I = [1,3], U = [1,2,3]."
+167,empty,"flatten([1, [2, [3, 4]], [], [[5]]], F).",4,True,False,"F = [1,2,3,4,5].","F = [1,2,3,4,5]."
+168,empty,"exclude([X] >> (X > 2), [1, 2, 3], L).",4,False,True,EXCEPTION,"X = _V1, L = [1,2]."
+169,empty,"maplist(succ, [1, 2, 3], L), foldl(plus, [1, 2, 3], 0, S).",4,True,False,"L = [2,3,4], S = 6.","L = [2,3,4], S = 6."
+170,empty,"include(integer, [a, 1, b, 2], I), partition(atom, [a, 1, b, 2], A, N).",4,True,False,"I = [1,2], A = [a,b], N = [1,2].","I = [1,2], A = [a,b], N = [1,2]."
+171,empty,"maplist(=(Z), [X, Y]), Z = q.",4,True,False,"Z = q, X = q, Y = q.","Z = q, X = q, Y = q."
+172,empty,"pairs_keys_values(P, [a, b], [1, 2]), pairs_values([x-1, y-2], V).",4,True,False,"P = [a-1,b-2], V = [1,2].","P = [a-1,b-2], V = [1,2]."
+173,empty,"max_member(M, [3, 1, 4]), min_member(N, [b, a, c]).",4,True,False,"M = 4, N = a.","M = 4, N = a."
+174,lists,"my_len([a, b, c], N).",4,True,False,N = 3.,N = 3.
+175,lists,"numlist(1, 300, L), my_len(L, N), sum_list(L, S), last(L, La).",4,True,False,"L = [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240,241,242,243,244,245,246,247,248,249,250,251,252,253,254,255,256,257,258,259,260,261,262,263,264,265,266,267,268,269,270,271,272,273,274,275,276,277,278,279,280,281,282,283,284,285,286,287,288,289,290,291,292,293,294,295,296,297,298,299,300], N = 300, S = 45150, La = 300.","L = [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215,216,217,218,219,220,221,222,223,224,225,226,227,228,229,230,231,232,233,234,235,236,237,238,239,240,241,242,243,244,245,246,247,248,249,250,251,252,253,254,255,256,257,258,259,260,261,262,263,264,265,266,267,268,269,270,271,272,273,274,275,276,277,278,279,280,281,282,283,284,285,286,287,288,289,290,291,292,293,294,295,296,297,298,299,300], N = 300, S = 45150, La = 300."
+176,lists,"length(L, 400), maplist(=(x), L), msort(L, [H|_]).",4,True,False,"L = [x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x], H = x.","L = [x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x,x], H = x."
+177,empty,"write(f('A', b, ""c"")), nl.",4,True,False,"f(A,b,[99]) | true.","f(A,b,[99]) | true."
+178,empty,"writeq(f('A', b, [1, 2])), nl.",4,True,False,"f('A',b,[1,2]) | true.","f('A',b,[1,2]) | true."
+179,empty,"print(1 + 2), nl, write_canonical([a, 'B']), nl.",4,True,False,"1+2 | [a,'B'] | true.","1+2 | [a,'B'] | true."
+180,empty,"format(""~w and ~a: ~d~n"", [foo, bar, 42]).",4,True,False,foo and bar: 42 | true.,foo and bar: 42 | true.
+181,empty,"format(""~q|~a|~s~n"", ['A b', 'A b', [104, 105]]).",4,True,False,'A b'|A b|hi | true.,'A b'|A b|hi | true.
+182,empty,"format(""~2f ~e~n"", [3.14159, 2.5]).",4,True,False,3.14 2.500000e+00 | true.,3.14 2.500000e+00 | true.
+183,empty,"format(""no args~n""), format(""~~ ~c~n"", [65]).",4,True,False,no args | ~ A | true.,no args | ~ A | true.
+184,empty,"format(""~w~n"", hello).",4,True,False,hello | true.,hello | true.
+185,empty,"tab(3), write(x), nl.",4,True,False,   x | true.,   x | true.
+186,family,"grandparent(tom, X).",8,True,False,X = ann. | X = pat.,X = ann. | X = pat.
+187,family,"ancestor(tom, X).",16,True,False,X = bob. | X = liz. | X = ann. | X = pat. | X = jim.,X = bob. | X = liz. | X = ann. | X = pat. | X = jim.
+188,family,"mother(M, C).",8,True,False,"M = pat, C = jim.","M = pat, C = jim."
+189,family,childless(P).,8,True,False,P = jim. | P = liz. | P = ann.,P = jim. | P = liz. | P = ann.
+190,family,"setof(P, C^parent(P, C), Ps).",4,True,False,"P = _V1, C = _V2, Ps = [bob,pat,tom].","P = _V1, C = _V2, Ps = [bob,pat,tom]."
+191,family,"aggregate_all(count, ancestor(tom, _), N).",4,True,False,N = 5.,N = 5.
