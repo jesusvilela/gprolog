@@ -146,6 +146,21 @@ dispatches on the first byte and arity. Per tiny solve, the instruction
 excess over the pre-change head fell from +512 to +172 (about +2.5%).
 A tight 200,000-solve wall-clock loop now measures 376 → 382 ns.
 
+**Second correction (i686).** The next run passed on ELF64, but on i686
+both the Gen17 and the Gen16 gates rejected `t16_r1` (16 facts, first
+answer only): **2.2 → 3.5 µs, 0/5 wins**. The tight loop showed no
+difference. Reproducing the gates' 3-warm-up/4-sample protocol showed
+that the same number of allocations had become far more expensive. The
+cause was the new inline `Catch`/`Findall` variants, which enlarged every
+`ChoicePoint` from 48 to 72 bytes on i686 (96 → 144 on x86-64). At
+capacity 8, the choice stack's buffer then fell outside glibc's per-thread
+cache. Both frames are now boxed, which restores the original sizes. Two
+smaller allocation-churn sources were also removed: the default operator
+table is now a shared static and is copied only when `op/3` changes it,
+and the control-construct handler runs out of line. The local i686 gate
+scripts then passed: Gen17→candidate `t16_r1` −0.5%, Gen16→candidate
+`t16_r1_first` +10.5%, no kills.
+
 ## Limitations (what is still missing)
 
 Bignums (integer overflow raises `evaluation_error(int_overflow)`),

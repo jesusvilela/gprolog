@@ -201,21 +201,25 @@ enum Work {
         invocation_barrier: usize,
     },
     /// catch/3 frame: inert on backtracking, a handler while active.
-    Catch {
-        id: usize,
-        catcher: Term,
-        recovery: Term,
-        continuation: Vec<PendingGoal>,
-    },
+    /// Boxed, like Findall, so that rare frames do not enlarge every
+    /// ChoicePoint (and the choice stack's allocations) on hot paths.
+    Catch(Box<CatchFrame>),
     /// findall/3,4 frame: reached once the generator is exhausted.
-    Findall {
-        id: usize,
-        result: Term,
-        tail: Term,
-        continuation: Vec<PendingGoal>,
-    },
+    Findall(Box<FindallFrame>),
     /// Else branch of a soft-cut, skipped once its condition succeeded.
     SoftElse { id: usize, goals: Vec<PendingGoal> },
+}
+struct CatchFrame {
+    id: usize,
+    catcher: Term,
+    recovery: Term,
+    continuation: Vec<PendingGoal>,
+}
+struct FindallFrame {
+    id: usize,
+    result: Term,
+    tail: Term,
+    continuation: Vec<PendingGoal>,
 }
 struct ChoicePoint {
     trail_mark: usize,
@@ -498,7 +502,8 @@ fn throw_ball(
     catch_markers(rest, &mut active);
     while let Some(point) = alternatives.pop() {
         match point.next {
-            Work::Catch { id, catcher, recovery, mut continuation } if active.contains(&id) => {
+            Work::Catch(frame) if active.contains(&frame.id) => {
+                let CatchFrame { catcher, recovery, mut continuation, .. } = *frame;
                 bindings.undo_to(point.trail_mark);
                 let mark = bindings.mark();
                 if unify(&catcher, &ball, bindings, 0) {
@@ -507,7 +512,7 @@ fn throw_ball(
                 }
                 bindings.undo_to(mark);
             }
-            Work::Findall { continuation, .. } => catch_markers(&continuation, &mut active),
+            Work::Findall(frame) => catch_markers(&frame.continuation, &mut active),
             _ => {}
         }
     }
@@ -604,6 +609,268 @@ fn is_control(name: &str, arity: usize) -> bool {
     }
 }
 
+/// Engine state borrowed by the out-of-line control-construct handler.
+struct ControlState<'s, 'p> {
+    program: &'p Program,
+    bindings: &'s mut BindingStore,
+    next_var: &'s mut usize,
+    alternatives: &'s mut Vec<ChoicePoint>,
+    db: &'s mut Database<'p>,
+    collectors: &'s mut Vec<Vec<Term>>,
+    soft_cut_taken: &'s mut Vec<bool>,
+    catch_ids: &'s mut usize,
+}
+
+/// Control constructs (if-then-else, soft-cut, negation, call/N,
+/// catch/throw, findall, the clause database, internal markers). Kept out
+/// of line so that the Horn-clause hot loop in `solve` stays compact.
+/// Returns the next task, or None to backtrack.
+#[inline(never)]
+fn run_control(
+    state: ControlState<'_, '_>,
+    name: &str,
+    arity: usize,
+    args: &[Term],
+    mut rest: Vec<PendingGoal>,
+    cut_barrier: usize,
+) -> Result<Option<Work>, SolveError> {
+    let ControlState { program, bindings, next_var, alternatives, db, collectors,
+        soft_cut_taken, catch_ids } = state;
+    let mut active: Option<Work> = None;
+    macro_rules! raise {
+        ($ball:expr) => {{
+            let ball = $ball;
+            return Ok(Some(throw_ball(ball, &rest, alternatives, bindings, next_var,
+                &program.ops)?));
+        }};
+    }
+    match (name, arity) {
+        (";", 2) | ("->", 2) | ("*->", 2) => {
+            let (condition, then, otherwise, soft) = if name == ";" {
+                let Term::Struct(kind, branch) = root(&args[0], bindings) else {
+                    unreachable!("checked if-then");
+                };
+                (branch[0].clone(), branch[1].clone(), args[1].clone(), kind == "*->")
+            } else {
+                (args[0].clone(), args[1].clone(), Term::atom("fail"), name == "*->")
+            };
+            let base = alternatives.len();
+            let mut else_goals = rest.clone();
+            else_goals.push(PendingGoal { term: otherwise, cut_barrier });
+            let marker = if soft {
+                soft_cut_taken.push(false);
+                let id = soft_cut_taken.len() - 1;
+                alternatives.push(ChoicePoint { trail_mark: bindings.mark(),
+                    next: Work::SoftElse { id, goals: else_goals } });
+                Term::Struct(MARK_SOFT_CUT.into(), vec![Term::Integer(id as i64)])
+            } else {
+                alternatives.push(ChoicePoint { trail_mark: bindings.mark(),
+                    next: Work::Resume(else_goals) });
+                Term::Struct(MARK_CUT.into(), vec![Term::Integer(base as i64)])
+            };
+            rest.push(PendingGoal { term: then, cut_barrier });
+            rest.push(PendingGoal { term: marker, cut_barrier });
+            rest.push(PendingGoal { term: condition, cut_barrier: base + 1 });
+            active = Some(Work::Resume(rest));
+        }
+        ("\\+", 1) | ("not", 1) => {
+            let base = alternatives.len();
+            alternatives.push(ChoicePoint { trail_mark: bindings.mark(),
+                next: Work::Resume(rest) });
+            let goals = vec![
+                PendingGoal { term: Term::atom("fail"), cut_barrier },
+                PendingGoal { term: Term::Struct(MARK_CUT.into(),
+                    vec![Term::Integer(base as i64)]), cut_barrier },
+                PendingGoal { term: args[0].clone(), cut_barrier: base + 1 },
+            ];
+            active = Some(Work::Resume(goals));
+        }
+        (marker, 1) if marker == MARK_CUT => {
+            let Some(barrier) = marker_index(&args[0], alternatives.len() + 1) else {
+                raise!(unknown_procedure(name, arity, next_var));
+            };
+            alternatives.truncate(barrier);
+            active = Some(Work::Resume(rest));
+        }
+        (marker, 1) if marker == MARK_SOFT_CUT => {
+            let Some(id) = marker_index(&args[0], soft_cut_taken.len()) else {
+                raise!(unknown_procedure(name, arity, next_var));
+            };
+            soft_cut_taken[id] = true;
+            active = Some(Work::Resume(rest));
+        }
+        (marker, 1) if marker == MARK_CATCH_EXIT => {
+            active = Some(Work::Resume(rest));
+        }
+        (marker, 2) if marker == MARK_COLLECT => {
+            let Some(id) = marker_index(&args[0], collectors.len()) else {
+                raise!(unknown_procedure(name, arity, next_var));
+            };
+            collectors[id].push(resolve(&args[1], bindings));
+        }
+        ("call", _) => {
+            let target = root(&args[0], bindings);
+            let goal = match target {
+                Term::Var(_) => raise!(instantiation_error(next_var)),
+                Term::Atom(name) if arity == 1 => Term::Atom(name),
+                Term::Atom(name) => Term::Struct(name, args[1..].to_vec()),
+                Term::Struct(name, mut inner) => {
+                    inner.extend_from_slice(&args[1..]);
+                    Term::Struct(name, inner)
+                }
+                other => raise!(type_error("callable", other, next_var)),
+            };
+            rest.push(PendingGoal { term: goal, cut_barrier: alternatives.len() });
+            active = Some(Work::Resume(rest));
+        }
+        ("findall", _) => {
+            let id = collectors.len();
+            collectors.push(Vec::new());
+            let tail = if arity == 4 { args[3].clone() } else { Term::atom("[]") };
+            alternatives.push(ChoicePoint { trail_mark: bindings.mark(),
+                next: Work::Findall(Box::new(FindallFrame { id, result: args[2].clone(), tail,
+                    continuation: rest })) });
+            let barrier = alternatives.len();
+            let goals = vec![
+                PendingGoal { term: Term::Struct(MARK_COLLECT.into(),
+                    vec![Term::Integer(id as i64), args[0].clone()]),
+                    cut_barrier: barrier },
+                PendingGoal { term: args[1].clone(), cut_barrier: barrier },
+            ];
+            active = Some(Work::Resume(goals));
+        }
+        ("catch", 3) => {
+            let id = *catch_ids;
+            *catch_ids += 1;
+            alternatives.push(ChoicePoint { trail_mark: bindings.mark(),
+                next: Work::Catch(Box::new(CatchFrame { id, catcher: args[1].clone(),
+                    recovery: args[2].clone(), continuation: rest.clone() })) });
+            rest.push(PendingGoal { term: Term::Struct(MARK_CATCH_EXIT.into(),
+                vec![Term::Integer(id as i64)]), cut_barrier });
+            rest.push(PendingGoal { term: args[0].clone(),
+                cut_barrier: alternatives.len() });
+            active = Some(Work::Resume(rest));
+        }
+        ("throw", 1) => {
+            if matches!(root(&args[0], bindings), Term::Var(_)) {
+                raise!(instantiation_error(next_var));
+            }
+            raise!(args[0].clone());
+        }
+        ("halt", _) => {
+            let code = match args.first().map(|a| root(a, bindings)) {
+                None => 0,
+                Some(Term::Integer(n)) => n as i32,
+                Some(Term::Var(_)) => raise!(instantiation_error(next_var)),
+                Some(other) => raise!(type_error("integer", other, next_var)),
+            };
+            return Err(SolveError::Halt(code));
+        }
+        ("phrase", _) => {
+            let body = root(&args[0], bindings);
+            if matches!(body, Term::Var(_)) {
+                raise!(instantiation_error(next_var));
+            }
+            let tail = if arity == 3 { args[2].clone() } else { Term::atom("[]") };
+            match dcg_body(&body, args[1].clone(), tail, next_var) {
+                Ok(goal) => {
+                    rest.push(PendingGoal { term: goal, cut_barrier: alternatives.len() });
+                    active = Some(Work::Resume(rest));
+                }
+                Err(_) => raise!(type_error("callable", body, next_var)),
+            }
+        }
+        ("assert", 1) | ("asserta", 1) | ("assertz", 1) => {
+            match term_to_clause(&args[0], bindings, next_var) {
+                Ok(clause) => {
+                    db.add(clause, name == "asserta");
+                    active = Some(Work::Resume(rest));
+                }
+                Err(ball) => raise!(ball),
+            }
+        }
+        ("retract", 1) | ("retractall", 1) | ("clause", 2) => {
+            let target = resolve(&args[0], bindings);
+            let (head, body) = match (name, target) {
+                ("retract", Term::Struct(n, mut a)) if n == ":-" && a.len() == 2 => {
+                    let b = a.pop().expect("two");
+                    (a.pop().expect("two"), b)
+                }
+                ("clause", h) => (h, args[1].clone()),
+                (_, h) => (h, Term::atom("true")),
+            };
+            let (key_name, key_arity) = match &head {
+                Term::Var(_) => raise!(instantiation_error(next_var)),
+                Term::Atom(n) => (n.clone(), 0),
+                Term::Struct(n, a) => (n.clone(), a.len()),
+                other => raise!(type_error("callable", other.clone(), next_var)),
+            };
+            let indices = if name == "clause"
+                && !db.dynamic.contains_key(&(key_name.clone(), key_arity)) {
+                db.user_indices(&key_name, key_arity)
+            } else {
+                db.dynamic_entry(&key_name, key_arity).clone()
+            };
+            if name == "clause" {
+                let pair = Term::Struct("-".into(), vec![head, body]);
+                let candidates = indices.iter().map(|&i| {
+                    let fresh = fresh_clause(db.clause(i), next_var);
+                    Term::Struct("=".into(), vec![pair.clone(), Term::Struct(
+                        "-".into(), vec![fresh.head.clone(), clause_body_term(&fresh)])])
+                }).collect();
+                rest.push(PendingGoal { term: disjunction(candidates), cut_barrier });
+                active = Some(Work::Resume(rest));
+                return Ok(active);
+            }
+            if name == "retract" {
+                // ISO retract/1 is non-deterministic: one
+                // alternative per clause in the logical
+                // update view taken at the call.
+                let candidates = indices.iter().map(|&i| Term::Struct(
+                    MARK_RETRACT.into(), vec![Term::Integer(i as i64),
+                        head.clone(), body.clone()])).collect();
+                rest.push(PendingGoal { term: disjunction(candidates), cut_barrier });
+                active = Some(Work::Resume(rest));
+                return Ok(active);
+            }
+            let mut removed = Vec::new();
+            for &i in &indices {
+                let fresh = fresh_clause(db.clause(i), next_var);
+                let mark = bindings.mark();
+                if unify(&head, &fresh.head, bindings, 0) {
+                    removed.push(i);
+                }
+                bindings.undo_to(mark);
+            }
+            db.dynamic_entry(&key_name, key_arity).retain(|i| !removed.contains(i));
+            active = Some(Work::Resume(rest));
+        }
+        (marker, 3) if marker == MARK_RETRACT => {
+            let Some(index) = marker_index(&args[0], usize::MAX)
+                .filter(|&i| db.has_clause(i)) else {
+                raise!(unknown_procedure(name, arity, next_var));
+            };
+            let Some((key_name, key_arity)) = db.clause(index).head.functor()
+                .map(|(n, a)| (n.to_string(), a)) else { return Ok(active) };
+            if !db.dynamic_entry(&key_name, key_arity).contains(&index) { return Ok(active); }
+            let fresh = fresh_clause(db.clause(index), next_var);
+            let mark = bindings.mark();
+            if unify(&args[1], &fresh.head, bindings, 0)
+                && unify(&args[2], &clause_body_term(&fresh), bindings, 0)
+            {
+                db.dynamic_entry(&key_name, key_arity).retain(|&i| i != index);
+                active = Some(Work::Resume(rest));
+            } else {
+                bindings.undo_to(mark);
+            }
+        }
+        // Only a forged internal marker (an atom built with
+        // U+0001 and an unexpected arity) can reach here.
+        _ => raise!(unknown_procedure(name, arity, next_var)),
+    }
+    Ok(active)
+}
+
 pub fn solve(program: &Program, query: &Query, limits: Limits)
     -> Result<Vec<Solution>, SolveError>
 {
@@ -672,11 +939,12 @@ pub fn solve(program: &Program, query: &Query, limits: Limits)
             }
             // Reached by backtracking: the protected goal has no more
             // solutions, so the frame itself simply fails.
-            Work::Catch { .. } => {}
+            Work::Catch(_) => {}
             Work::SoftElse { id, goals } => {
                 if !soft_cut_taken[id] { active = Some(Work::Resume(goals)); }
             }
-            Work::Findall { id, result, tail, continuation } => {
+            Work::Findall(frame) => {
+                let FindallFrame { id, result, tail, continuation } = *frame;
                 let found = std::mem::take(&mut collectors[id]);
                 let items: Vec<Term> = found.iter().map(|t|
                     builtins::rename(t, &mut HashMap::new(), &mut next_var)).collect();
@@ -822,230 +1090,11 @@ pub fn solve(program: &Program, query: &Query, limits: Limits)
                 // Control constructs: if-then-else, soft-cut, negation,
                 // call/N, catch/throw, findall and the clause database.
                 if control {
-                    match (name, arity) {
-                        (";", 2) | ("->", 2) | ("*->", 2) => {
-                            let (condition, then, otherwise, soft) = if name == ";" {
-                                let Term::Struct(kind, branch) = root(&args[0], &bindings) else {
-                                    unreachable!("checked if-then");
-                                };
-                                (branch[0].clone(), branch[1].clone(), args[1].clone(), kind == "*->")
-                            } else {
-                                (args[0].clone(), args[1].clone(), Term::atom("fail"), name == "*->")
-                            };
-                            let base = alternatives.len();
-                            let mut else_goals = rest.clone();
-                            else_goals.push(PendingGoal { term: otherwise, cut_barrier });
-                            let marker = if soft {
-                                soft_cut_taken.push(false);
-                                let id = soft_cut_taken.len() - 1;
-                                alternatives.push(ChoicePoint { trail_mark: bindings.mark(),
-                                    next: Work::SoftElse { id, goals: else_goals } });
-                                Term::Struct(MARK_SOFT_CUT.into(), vec![Term::Integer(id as i64)])
-                            } else {
-                                alternatives.push(ChoicePoint { trail_mark: bindings.mark(),
-                                    next: Work::Resume(else_goals) });
-                                Term::Struct(MARK_CUT.into(), vec![Term::Integer(base as i64)])
-                            };
-                            rest.push(PendingGoal { term: then, cut_barrier });
-                            rest.push(PendingGoal { term: marker, cut_barrier });
-                            rest.push(PendingGoal { term: condition, cut_barrier: base + 1 });
-                            active = Some(Work::Resume(rest));
-                        }
-                        ("\\+", 1) | ("not", 1) => {
-                            let base = alternatives.len();
-                            alternatives.push(ChoicePoint { trail_mark: bindings.mark(),
-                                next: Work::Resume(rest) });
-                            let goals = vec![
-                                PendingGoal { term: Term::atom("fail"), cut_barrier },
-                                PendingGoal { term: Term::Struct(MARK_CUT.into(),
-                                    vec![Term::Integer(base as i64)]), cut_barrier },
-                                PendingGoal { term: args[0].clone(), cut_barrier: base + 1 },
-                            ];
-                            active = Some(Work::Resume(goals));
-                        }
-                        (marker, 1) if marker == MARK_CUT => {
-                            let Some(barrier) = marker_index(&args[0], alternatives.len() + 1) else {
-                                raise!(unknown_procedure(name, arity, &mut next_var));
-                            };
-                            alternatives.truncate(barrier);
-                            active = Some(Work::Resume(rest));
-                        }
-                        (marker, 1) if marker == MARK_SOFT_CUT => {
-                            let Some(id) = marker_index(&args[0], soft_cut_taken.len()) else {
-                                raise!(unknown_procedure(name, arity, &mut next_var));
-                            };
-                            soft_cut_taken[id] = true;
-                            active = Some(Work::Resume(rest));
-                        }
-                        (marker, 1) if marker == MARK_CATCH_EXIT => {
-                            active = Some(Work::Resume(rest));
-                        }
-                        (marker, 2) if marker == MARK_COLLECT => {
-                            let Some(id) = marker_index(&args[0], collectors.len()) else {
-                                raise!(unknown_procedure(name, arity, &mut next_var));
-                            };
-                            collectors[id].push(resolve(&args[1], &bindings));
-                        }
-                        ("call", _) => {
-                            let target = root(&args[0], &bindings);
-                            let goal = match target {
-                                Term::Var(_) => raise!(instantiation_error(&mut next_var)),
-                                Term::Atom(name) if arity == 1 => Term::Atom(name),
-                                Term::Atom(name) => Term::Struct(name, args[1..].to_vec()),
-                                Term::Struct(name, mut inner) => {
-                                    inner.extend_from_slice(&args[1..]);
-                                    Term::Struct(name, inner)
-                                }
-                                other => raise!(type_error("callable", other, &mut next_var)),
-                            };
-                            rest.push(PendingGoal { term: goal, cut_barrier: alternatives.len() });
-                            active = Some(Work::Resume(rest));
-                        }
-                        ("findall", _) => {
-                            let id = collectors.len();
-                            collectors.push(Vec::new());
-                            let tail = if arity == 4 { args[3].clone() } else { Term::atom("[]") };
-                            alternatives.push(ChoicePoint { trail_mark: bindings.mark(),
-                                next: Work::Findall { id, result: args[2].clone(), tail,
-                                    continuation: rest } });
-                            let barrier = alternatives.len();
-                            let goals = vec![
-                                PendingGoal { term: Term::Struct(MARK_COLLECT.into(),
-                                    vec![Term::Integer(id as i64), args[0].clone()]),
-                                    cut_barrier: barrier },
-                                PendingGoal { term: args[1].clone(), cut_barrier: barrier },
-                            ];
-                            active = Some(Work::Resume(goals));
-                        }
-                        ("catch", 3) => {
-                            let id = catch_ids;
-                            catch_ids += 1;
-                            alternatives.push(ChoicePoint { trail_mark: bindings.mark(),
-                                next: Work::Catch { id, catcher: args[1].clone(),
-                                    recovery: args[2].clone(), continuation: rest.clone() } });
-                            rest.push(PendingGoal { term: Term::Struct(MARK_CATCH_EXIT.into(),
-                                vec![Term::Integer(id as i64)]), cut_barrier });
-                            rest.push(PendingGoal { term: args[0].clone(),
-                                cut_barrier: alternatives.len() });
-                            active = Some(Work::Resume(rest));
-                        }
-                        ("throw", 1) => {
-                            if matches!(root(&args[0], &bindings), Term::Var(_)) {
-                                raise!(instantiation_error(&mut next_var));
-                            }
-                            raise!(args[0].clone());
-                        }
-                        ("halt", _) => {
-                            let code = match args.first().map(|a| root(a, &bindings)) {
-                                None => 0,
-                                Some(Term::Integer(n)) => n as i32,
-                                Some(Term::Var(_)) => raise!(instantiation_error(&mut next_var)),
-                                Some(other) => raise!(type_error("integer", other, &mut next_var)),
-                            };
-                            return Err(SolveError::Halt(code));
-                        }
-                        ("phrase", _) => {
-                            let body = root(&args[0], &bindings);
-                            if matches!(body, Term::Var(_)) {
-                                raise!(instantiation_error(&mut next_var));
-                            }
-                            let tail = if arity == 3 { args[2].clone() } else { Term::atom("[]") };
-                            match dcg_body(&body, args[1].clone(), tail, &mut next_var) {
-                                Ok(goal) => {
-                                    rest.push(PendingGoal { term: goal, cut_barrier: alternatives.len() });
-                                    active = Some(Work::Resume(rest));
-                                }
-                                Err(_) => raise!(type_error("callable", body, &mut next_var)),
-                            }
-                        }
-                        ("assert", 1) | ("asserta", 1) | ("assertz", 1) => {
-                            match term_to_clause(&args[0], &bindings, &mut next_var) {
-                                Ok(clause) => {
-                                    db.add(clause, name == "asserta");
-                                    active = Some(Work::Resume(rest));
-                                }
-                                Err(ball) => raise!(ball),
-                            }
-                        }
-                        ("retract", 1) | ("retractall", 1) | ("clause", 2) => {
-                            let target = resolve(&args[0], &bindings);
-                            let (head, body) = match (name, target) {
-                                ("retract", Term::Struct(n, mut a)) if n == ":-" && a.len() == 2 => {
-                                    let b = a.pop().expect("two");
-                                    (a.pop().expect("two"), b)
-                                }
-                                ("clause", h) => (h, args[1].clone()),
-                                (_, h) => (h, Term::atom("true")),
-                            };
-                            let (key_name, key_arity) = match &head {
-                                Term::Var(_) => raise!(instantiation_error(&mut next_var)),
-                                Term::Atom(n) => (n.clone(), 0),
-                                Term::Struct(n, a) => (n.clone(), a.len()),
-                                other => raise!(type_error("callable", other.clone(), &mut next_var)),
-                            };
-                            let indices = if name == "clause"
-                                && !db.dynamic.contains_key(&(key_name.clone(), key_arity)) {
-                                db.user_indices(&key_name, key_arity)
-                            } else {
-                                db.dynamic_entry(&key_name, key_arity).clone()
-                            };
-                            if name == "clause" {
-                                let pair = Term::Struct("-".into(), vec![head, body]);
-                                let candidates = indices.iter().map(|&i| {
-                                    let fresh = fresh_clause(db.clause(i), &mut next_var);
-                                    Term::Struct("=".into(), vec![pair.clone(), Term::Struct(
-                                        "-".into(), vec![fresh.head.clone(), clause_body_term(&fresh)])])
-                                }).collect();
-                                rest.push(PendingGoal { term: disjunction(candidates), cut_barrier });
-                                active = Some(Work::Resume(rest));
-                                continue;
-                            }
-                            if name == "retract" {
-                                // ISO retract/1 is non-deterministic: one
-                                // alternative per clause in the logical
-                                // update view taken at the call.
-                                let candidates = indices.iter().map(|&i| Term::Struct(
-                                    MARK_RETRACT.into(), vec![Term::Integer(i as i64),
-                                        head.clone(), body.clone()])).collect();
-                                rest.push(PendingGoal { term: disjunction(candidates), cut_barrier });
-                                active = Some(Work::Resume(rest));
-                                continue;
-                            }
-                            let mut removed = Vec::new();
-                            for &i in &indices {
-                                let fresh = fresh_clause(db.clause(i), &mut next_var);
-                                let mark = bindings.mark();
-                                if unify(&head, &fresh.head, &mut bindings, 0) {
-                                    removed.push(i);
-                                }
-                                bindings.undo_to(mark);
-                            }
-                            db.dynamic_entry(&key_name, key_arity).retain(|i| !removed.contains(i));
-                            active = Some(Work::Resume(rest));
-                        }
-                        (marker, 3) if marker == MARK_RETRACT => {
-                            let Some(index) = marker_index(&args[0], usize::MAX)
-                                .filter(|&i| db.has_clause(i)) else {
-                                raise!(unknown_procedure(name, arity, &mut next_var));
-                            };
-                            let Some((key_name, key_arity)) = db.clause(index).head.functor()
-                                .map(|(n, a)| (n.to_string(), a)) else { continue };
-                            if !db.dynamic_entry(&key_name, key_arity).contains(&index) { continue; }
-                            let fresh = fresh_clause(db.clause(index), &mut next_var);
-                            let mark = bindings.mark();
-                            if unify(&args[1], &fresh.head, &mut bindings, 0)
-                                && unify(&args[2], &clause_body_term(&fresh), &mut bindings, 0)
-                            {
-                                db.dynamic_entry(&key_name, key_arity).retain(|&i| i != index);
-                                active = Some(Work::Resume(rest));
-                            } else {
-                                bindings.undo_to(mark);
-                            }
-                        }
-                        // Only a forged internal marker (an atom built with
-                        // U+0001 and an unexpected arity) can reach here.
-                        _ => raise!(unknown_procedure(name, arity, &mut next_var)),
-                    }
+                    let state = ControlState { program, bindings: &mut bindings,
+                        next_var: &mut next_var, alternatives: &mut alternatives, db: &mut db,
+                        collectors: &mut collectors, soft_cut_taken: &mut soft_cut_taken,
+                        catch_ids: &mut catch_ids };
+                    active = run_control(state, name, arity, args, rest, cut_barrier)?;
                     continue;
                 }
 

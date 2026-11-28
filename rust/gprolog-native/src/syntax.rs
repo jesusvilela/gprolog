@@ -2,8 +2,10 @@
 //! Direct Rust Prolog reader: tokenizer plus an operator-precedence parser
 //! over a mutable ISO/GNU-style operator table (`op/3` directives apply
 //! while a source file is read). DCG rules (`-->`) are translated here.
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::sync::OnceLock;
 
 pub const MAX_SOURCE_BYTES: usize = 2_000_000;
 /// Bracketed nesting: arguments, lists, parentheses, braces, prefix operators.
@@ -95,6 +97,14 @@ impl Default for OpTable {
     }
 }
 
+/// The standard operator table, built once and shared by every reader
+/// that does not change it (building and dropping a fresh table for each
+/// parse would churn the allocator before every solve).
+pub fn default_ops() -> &'static OpTable {
+    static DEFAULT: OnceLock<OpTable> = OnceLock::new();
+    DEFAULT.get_or_init(OpTable::default)
+}
+
 impl OpTable {
     pub fn set(&mut self, name: &str, priority: u16, kind: OpType) {
         let slot = self.entries.entry(name.to_string()).or_insert([None; 3]);
@@ -124,8 +134,9 @@ pub struct Clause {
 pub struct Program {
     pub clauses: Vec<Clause>,
     pub next_var: usize,
-    /// Operator table as left by the source's `op/3` directives.
-    pub ops: OpTable,
+    /// Operator table as left by the source's `op/3` directives. It borrows
+    /// the shared default table unless a directive changed it.
+    pub ops: Cow<'static, OpTable>,
     /// Predicates declared `dynamic`: calling them without clauses fails.
     pub dynamic: HashSet<(String, usize)>,
     /// Directives other than op/3 and declarations, kept in source order.
@@ -486,13 +497,13 @@ fn number(source: &str, at: &mut usize) -> Result<Kind, SyntaxError> {
     }
 }
 
-struct Parser {
+struct Parser<'o> {
     tokens: Vec<Token>,
     at: usize,
     next_var: usize,
     scope: HashMap<String, usize>,
     order: Vec<(String, usize)>,
-    ops: OpTable,
+    ops: Cow<'o, OpTable>,
     chain: usize,
 }
 
@@ -501,7 +512,7 @@ fn list_from(values: Vec<Term>, tail: Term) -> Term {
         Term::Struct(".".into(), vec![value, tail]))
 }
 
-impl Parser {
+impl Parser<'_> {
     fn current(&self) -> &Kind {
         &self.tokens[self.at].kind
     }
@@ -759,7 +770,7 @@ fn indicators(term: &Term, out: &mut Vec<(String, usize)>) {
 }
 
 /// Applies a directive at read time; returns false when it is retained.
-fn apply_directive(directive: &Term, ops: &mut OpTable,
+fn apply_directive(directive: &Term, ops: &mut Cow<'_, OpTable>,
     dynamic: &mut HashSet<(String, usize)>, pos: usize) -> Result<bool, SyntaxError>
 {
     match directive {
@@ -776,7 +787,7 @@ fn apply_directive(directive: &Term, ops: &mut OpTable,
                 if name == "," {
                     return Err(SyntaxError::new(pos, "op/3: ',' cannot be redefined"));
                 }
-                ops.set(&name, *priority as u16, kind);
+                ops.to_mut().set(&name, *priority as u16, kind);
             }
             Ok(true)
         }
@@ -811,10 +822,14 @@ fn apply_directive(directive: &Term, ops: &mut OpTable,
 
 /// Program-reading options; the default table is used when none is given.
 pub fn parse_program(source: &str) -> Result<Program, SyntaxError> {
-    parse_program_with(source, OpTable::default())
+    parse_program_ops(source, Cow::Borrowed(default_ops()))
 }
 
 pub fn parse_program_with(source: &str, ops: OpTable) -> Result<Program, SyntaxError> {
+    parse_program_ops(source, Cow::Owned(ops))
+}
+
+fn parse_program_ops(source: &str, ops: Cow<'static, OpTable>) -> Result<Program, SyntaxError> {
     let mut parser = Parser { tokens: tokenize(source)?, at: 0, next_var: 0,
         scope: HashMap::new(), order: Vec::new(), ops, chain: 0 };
     let mut dynamic = HashSet::new();
@@ -860,14 +875,14 @@ fn check_head(head: &Term, pos: usize) -> Result<(), SyntaxError> {
 }
 
 pub fn parse_query(source: &str, next_var: usize) -> Result<Query, SyntaxError> {
-    parse_query_with(source, next_var, &OpTable::default())
+    parse_query_with(source, next_var, default_ops())
 }
 
 pub fn parse_query_with(source: &str, next_var: usize, ops: &OpTable)
     -> Result<Query, SyntaxError>
 {
     let mut parser = Parser { tokens: tokenize(source)?, at: 0, next_var,
-        scope: HashMap::new(), order: Vec::new(), ops: ops.clone(), chain: 0 };
+        scope: HashMap::new(), order: Vec::new(), ops: Cow::Borrowed(ops), chain: 0 };
     let mut goal = parser.parse(1200, 0)?;
     if let Term::Struct(name, args) = &mut goal {
         if name == "?-" && args.len() == 1 { goal = args.pop().expect("one argument"); }
