@@ -24,24 +24,59 @@ Expected append answer: `Out = [a,b,c].`
 
 ## What works now
 
-- ASCII atoms and quoted atoms; integers (i64), finite f64 tokens (including
-  signed zero), variables, compound terms, lists and Prolog comments.
-- Definite Horn facts and clauses, comma-conjunction, semicolon-disjunction,
-  parenthesized control groups and invocation-scoped cut, plus recursive rules,
-  fresh rule variables, a depth-first choice stack and ordered answers.
-- Builtins `true/0`, `fail/0`, `=/2`, `\\=/2`.
-- Finite-term occurs-check **enabled**, explicitly not GNU Prolog's
-  rational-tree default. A user-controlled maximum number of search
-  steps and solutions, with errors instead of silent resource exhaustion.
+- **Reader:** an operator-precedence parser over the standard ISO/GNU
+  operator table, changed by `op/3` directives while a file is read;
+  quoted atoms with escapes, `0'c`, `0x`/`0o`/`0b` integers, i64 integers,
+  finite f64 floats, `"text"` as code lists, `{}`/1, lists, nested block
+  comments, SWI-style Unicode identifiers and solo symbol atoms, and DCG
+  rules (`-->`) translated at read time.
+- **Directives:** `op/3`, `dynamic/1` and `module/2` (exported operators)
+  are applied. `use_module`, `ensure_loaded`, `discontiguous`, `multifile`
+  and similar declarations are accepted and ignored. Other directives,
+  such as `initialization/1`, are recorded in `Program::directives` but
+  are not executed.
+- **Control:** conjunction, disjunction, invocation-scoped cut,
+  if-then(-else) `->`, soft-cut `*->`, negation `\+`/`not/1`, `call/1..N`
+  (opaque to cut), `catch/3` and `throw/1`, `findall/3,4`, `forall/2`,
+  `once/1`, `ignore/1`, `halt/0,1`.
+- **Errors:** ISO-shaped `error(Formal, Context)` balls, such as
+  `instantiation_error`, `type_error/2`, `evaluation_error/1` and
+  `existence_error(procedure, PI)`. They can all be caught. An uncaught
+  ball is reported on stderr with exit status 2.
+- **Arithmetic:** `is/2` and comparison, using checked i64 (overflow is an
+  error, there are no bignums) and finite f64. The usual ISO and SWI
+  functions are available (`//`, `mod`, `rem`, `div`, `**`, `^`, bit
+  operations, `min`/`max`, rounding, trigonometry, `sqrt`/`exp`/`log`).
+- **Terms and atoms:** standard order (`==`, `@<`, `compare/3`, `msort`,
+  `sort/2,4`, `keysort`), `=@=`, type tests, `functor/arg/=../copy_term`,
+  `term_variables`, `atom_codes/chars/length/concat`, `sub_atom/5`,
+  `char_code`, `number_codes`, `atom_number`, `atomic_list_concat/2,3`,
+  `upcase_atom`, `term_to_atom`.
+- **Database:** `assert/asserta/assertz`, non-deterministic `retract/1`,
+  `retractall/1` and `clause/2`, all under the logical update view.
+- **Library (in Prolog):** `append`, `member(chk)`, `length`, `reverse`,
+  `nth0/nth1`, `last`, `between`, `numlist`, `select`, `permutation`,
+  `msort`, `sum/max/min_list`, `delete`, `subtract`, `union`,
+  `intersection`, `list_to_set`, `flatten`, `maplist/2..5`, `foldl/4,5`,
+  `include/exclude/partition`, `pairs_*`, `bagof/setof` (with `^`),
+  `aggregate_all/3`. A user definition of the same name and arity takes
+  precedence.
+- **Output:** `write`, `print`, `writeq`, `write_canonical`, `nl`, `tab`,
+  `put_char`, and `format/1,2` with `~w ~p ~q ~a ~d ~f ~e ~g ~s ~c ~n ~~`.
+  Answers are written with operators, as `writeq` writes them.
+- Finite-term occurs check **enabled**, explicitly not GNU Prolog's
+  rational-tree default. User-controlled limits on search steps and
+  solutions, with errors instead of silent resource exhaustion.
 - Rust-only implementation: no `dlopen`, `libgprolog`, `gcc` or
   external Rust crate in the live interpreter.
 
 ## Not yet implemented
 
-Full ISO operator precedence, if-then, arithmetic, negation, DCGs,
-dynamic predicates, cyclic terms, attributed variables, the WAM,
-native code generation, garbage collection, foreign predicates,
-constraints and finite-domain solver, ISO error terms and full
+Bignums and rationals, strings as a distinct type, streams and
+`read/1`, real module namespaces, execution of `initialization/1`,
+`library(yall)`, global variables, tabling, cyclic terms, attributed
+variables, constraints and the finite-domain solver, the WAM, native code
+generation, garbage collection, foreign predicates, and full
 bootstrap/compatibility tests.
 
 This first proof of executability must not be confused with a completed
@@ -97,6 +132,14 @@ ELF64 and 93.18% on i686 ELF32 relative to immutable Generation 13.
 The tiny-program control regressed on i686 by 10.57%. Neither result
 generalizes to real Prolog applications. See
 [the correction and evidence ledger](../../docs/RUST_NATIVE_DISPATCH_CORRECTION.md).
+
+## Generation 28 — from a Horn subset to core Prolog
+
+`examples/language.pl` tours the new surface (`'demo.'`). Its output is
+byte-identical to SWI-Prolog 9.0.4. A frozen 192-case differential against
+SWI matches 188/192; the four documented divergences, the historical
+regression results and the limitations are in
+[Generation 28 results](../../docs/RUST_GEN28_LANGUAGE_RESULTS.md).
 
 ## Generations 16–18 — measured native Rust execution costs
 

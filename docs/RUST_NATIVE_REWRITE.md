@@ -62,6 +62,16 @@ GNU Prolog native code generation, foreign predicates, garbage
 collection and full bootstrap. These are first-class **Rust
 implementation obligations**, not covert calls to the C version.
 
+**Status update (Generation 28, 28 November 2026):** operator precedence
+(with `op/3`), if-then(-else), soft-cut, negation, DCGs, dynamic
+predicates (`assert`/`retract`), checked i64/f64 arithmetic and exception
+handling (`catch/throw`, ISO error terms) are now implemented in Rust.
+Attributed variables, constraint domains, bignums, streams, cyclic terms,
+the WAM, native code generation, foreign predicates, garbage collection
+and bootstrap remain open. See
+[Generation 28 results](RUST_GEN28_LANGUAGE_RESULTS.md). The list above
+is kept as the original record.
+
 The first runtime chooses a **safety-oriented occurs-check** and
 bounded search instead of silently emulating GNU Prolog's cyclic
 term and nontermination semantics. Such differences must be made

@@ -71,8 +71,16 @@ audit's raw historical record rather than averaged across runners.
 
 **On-demand predicate signature memoization (Generation 14).** After a failed eager-index benchmark, the Rust engine now caches the ordered clause indices **only for signatures actually called** during a solve. On a preregistered synthetic query with 10,000 unrelated heads and 96 target calls, identical external Rust harnesses recorded **1.344 ms -> 0.076 ms (94.33% less solve time) on ELF64** and **1.512 ms -> 0.103 ms (93.18% less) on i686 ELF32**, relative to the immutable Generation 13 baseline. These are 20-sample, solve-only medians per ABI; they do not include parsing, and they do **not** establish universal speedups. The tiny-program control regressed by **10.57% on i686**. Full negative results, controls, per-ABI raw artifact references, and the correction history are in [Generation 14 correction ledger](docs/RUST_NATIVE_DISPATCH_CORRECTION.md). No C bridge or WAM is introduced.
 
+**From Horn subset to core Prolog (Generation 28).** The Rust engine now reads standard **operator syntax** (with `op/3`, DCG rules and SWI-style Unicode identifiers) and executes **if-then-else, soft-cut, negation, `call/N`, `catch/throw` with ISO error terms, `findall`/`bagof`/`setof`, `assert`/`retract`, checked integer and float arithmetic** and more than 100 builtin and library predicates:
+
+```sh
+cargo +1.85.1 run -- rust/gprolog-native/examples/language.pl 'demo.'
+```
+
+On a frozen **192-case differential against live SWI-Prolog 9.0.4** it matches **188/192** complete ordered outputs. Each of the four divergences was preregistered and explained: yall lambdas are not implemented, `'[]'` and `[]` are the same atom (ISO), the occurs check is on, and one error term differs in detail. Every historical gate was re-run with unchanged results: **264/264** Gen18, **241/241** Gen17, **165/165** Gen16 and **149/149** trail exact CLI outputs, plus the exact choicepoint-profile counters. Native tests: **85/85 on ELF64 and i686**. See the [protocol](docs/RUST_GEN28_LANGUAGE_PROTOCOL.md) and [results, divergences and limitations](docs/RUST_GEN28_LANGUAGE_RESULTS.md).
+
 This **does not** mean GNU Prolog has been fully rewritten.
-Full ISO operators, if-then, arithmetic, the WAM compiler/runtime,
+Bignums, strings, streams, real module namespaces, the WAM compiler/runtime,
 rational trees, finite-domain constraints and native backends remain missing.
 See the [direct rewrite contract](docs/RUST_NATIVE_REWRITE.md).
 The earlier [R0/R1 compatibility experiments](docs/RUST_PORT_PLAN.md)

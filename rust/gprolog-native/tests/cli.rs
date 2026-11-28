@@ -75,3 +75,18 @@ fn child_cut_does_not_prune_caller_disjunction_in_cli() {
     assert_eq!(code, 0, "{errors}");
     assert_eq!(output, "X = left.\nX = left.\nX = right.\nX = right.\n");
 }
+
+#[test]
+fn generation_28_language_tour_matches_its_swi_reference_output() {
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/language.pl");
+    let (code, output, errors) = binary(&[source, "demo."]);
+    assert_eq!(code, 0, "{errors}");
+    // Identical to SWI-Prolog 9.0.4 (double_quotes=codes) for this program.
+    assert_eq!(output, "6-queens: 4 solutions, first [2,4,6,1,3,5]\n\
+        parsed 12+30+0 = 42\n\
+        7/2 = 3.5, 1/0 = failed(evaluation_error(zero_divisor))\n\
+        visited from a: [a,b,c,d]\n\
+        rain implies wet; 'quoted atom'\n\
+        setof: [a-1,b-2,c-3]\n\
+        true.\n");
+}
